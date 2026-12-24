@@ -1,6 +1,6 @@
 // Rangkaian dahulu; guna salinan simpanan hanya apabila tiada internet.
-const CACHE = 'loceng-1';
-const FAIL = ['./', 'gaya.css', 'js/aplikasi.js', 'js/logik.js', 'js/stor.js', 'js/contoh.js', 'ikon/ikon.svg', 'ikon/ikon-192.png', 'manifest.webmanifest'];
+const CACHE = 'loceng-2';
+const FAIL = ['./', 'gaya.css', 'js/aplikasi.js', 'js/logik.js', 'js/stor.js', 'js/contoh.js', 'js/jana.js', 'ikon/ikon.svg', 'ikon/ikon-192.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FAIL)).then(() => self.skipWaiting()));

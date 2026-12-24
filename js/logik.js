@@ -27,6 +27,7 @@ export function keadaanKosong() {
     guru: [],
     kelas: [],
     subjek: SUBJEK_LALAI.map(([nama, kod, warna]) => ({ id: 's-' + kod.toLowerCase(), nama, kod, warna })),
+    agihan: [],
     slot: [],
     ganti: {},
   };
@@ -157,6 +158,7 @@ export function halangan(k, tarikh, rekod, baris, guru) {
   if (!g) return 'tiada dalam senarai';
   if (tidakHadir(rekod, guru, baris.waktu)) return 'tidak hadir';
   const hari = dariTarikh(tarikh).getDay();
+  if (g.sekat?.includes(hari + '-' + baris.waktu)) return 'waktu disekat';
   if (pertembunganGuru(k, { guru, hari, waktu: baris.waktu }).length) return 'sedang mengajar';
   // Kelas gabungan guru yang sama boleh dijaga oleh seorang guru ganti.
   const sibuk = rekod.baris.some(b => b !== baris && b.id !== baris.id && b.ganti === guru && b.waktu === baris.waktu && b.tiada !== baris.tiada);
@@ -166,13 +168,15 @@ export function halangan(k, tarikh, rekod, baris, guru) {
 /** Selaraskan baris kelas yang perlu diganti dengan jadual dan senarai tidak hadir. */
 export function selarasGanti(k, tarikh, rekod) {
   const hari = dariTarikh(tarikh).getDay();
-  const lama = new Map(rekod.baris.map(b => [b.id + '|' + b.tiada, b]));
+  // Bukan mengikut id, supaya pilihan kekal walaupun jadual dijana semula.
+  const kunci = (waktu, kelas, subjek, tiada) => [waktu, kelas, subjek, tiada].join('|');
+  const lama = new Map(rekod.baris.map(b => [kunci(b.waktu, b.kelas, b.subjek, b.tiada), b]));
   const baris = slotSah(k)
     .filter(s => s.hari === hari && s.guru && tidakHadir(rekod, s.guru, s.waktu))
     .sort((a, b) => a.waktu - b.waktu || namaKelas(k, a.kelas).localeCompare(namaKelas(k, b.kelas), 'ms', { numeric: true }))
     .map(s => ({
       id: s.id, waktu: s.waktu, kelas: s.kelas, subjek: s.subjek, bilik: s.bilik, tiada: s.guru,
-      ganti: lama.get(s.id + '|' + s.guru)?.ganti || null,
+      ganti: lama.get(kunci(s.waktu, s.kelas, s.subjek, s.guru))?.ganti || null,
     }));
   const baharu = { tiada: rekod.tiada, baris };
   for (const b of baris) if (b.ganti && halangan(k, tarikh, baharu, b, b.ganti)) b.ganti = null;
@@ -262,6 +266,7 @@ export function kodGuru(nama, sediaAda = []) {
 
 const teks = (x, maks = 120) => (typeof x === 'string' || typeof x === 'number' ? String(x).slice(0, maks) : '');
 const nombor = (x, min, maks, lalai) => (Number.isFinite(+x) && x !== '' && x !== null ? Math.min(maks, Math.max(min, Math.round(+x))) : lalai);
+const sekat = x => (Array.isArray(x) ? x.filter(y => /^[0-6]-([1-9]|1[0-6])$/.test(y)) : []);
 const senarai = x => (Array.isArray(x) ? x.filter(y => y && typeof y === 'object') : []);
 
 /** Bersihkan data luar. Lempar ralat jika bukan fail aplikasi ini. */
@@ -285,20 +290,30 @@ export function bersihkan(data) {
         rehatMinit: nombor(h.rehatMinit, 0, 120, d.rehatMinit),
       };
     }),
-    guru: senarai(data.guru).map(g => ({ id: teks(g.id), nama: teks(g.nama), kod: teks(g.kod, 24), kecuali: !!g.kecuali })),
-    kelas: senarai(data.kelas).map(c => ({ id: teks(c.id), nama: teks(c.nama, 40) })),
+    guru: senarai(data.guru).map(g => ({ id: teks(g.id), nama: teks(g.nama), kod: teks(g.kod, 24), kecuali: !!g.kecuali, sekat: sekat(g.sekat) })),
+    kelas: senarai(data.kelas).map(c => ({ id: teks(c.id), nama: teks(c.nama, 40), sekat: sekat(c.sekat) })),
     subjek: senarai(data.subjek).map(s => ({
       id: teks(s.id), nama: teks(s.nama), kod: teks(s.kod, 12), warna: /^#[0-9a-f]{6}$/i.test(s.warna) ? s.warna : '#475569',
     })),
+    agihan: [],
     slot: [],
     ganti: {},
   };
   const ada = { guru: new Set(k.guru.map(x => x.id)), kelas: new Set(k.kelas.map(x => x.id)), subjek: new Set(k.subjek.map(x => x.id)) };
+  k.agihan = senarai(data.agihan)
+    .filter(a => ada.kelas.has(a.kelas) && ada.subjek.has(a.subjek) && Array.isArray(a.corak))
+    .map(a => ({
+      id: teks(a.id) || idBaru(), kelas: a.kelas, subjek: a.subjek, guru: ada.guru.has(a.guru) ? a.guru : null, bilik: teks(a.bilik, 40),
+      corak: a.corak.filter(n => Number.isInteger(n) && n >= 1 && n <= 6).slice(0, 40),
+      serentak: ada.subjek.has(a.serentak?.subjek) ? { subjek: a.serentak.subjek, guru: ada.guru.has(a.serentak.guru) ? a.serentak.guru : null } : null,
+    }))
+    .filter(a => a.corak.length);
   k.slot = senarai(data.slot)
     .filter(s => ada.kelas.has(s.kelas) && ada.subjek.has(s.subjek) && Number.isInteger(s.hari) && HARI[s.hari] && Number.isInteger(s.waktu) && s.waktu >= 1 && s.waktu <= MAKS_WAKTU)
     .map(s => ({
       id: teks(s.id) || idBaru(), kelas: s.kelas, hari: s.hari, waktu: s.waktu, subjek: s.subjek,
       guru: ada.guru.has(s.guru) ? s.guru : null, bilik: teks(s.bilik, 40),
+      ...(s.auto ? { auto: true } : {}),
     }));
   for (const [tarikh, r] of Object.entries(data.ganti || {})) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(tarikh) || !r) continue;
