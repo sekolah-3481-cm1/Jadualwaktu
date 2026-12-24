@@ -1,6 +1,7 @@
 import * as L from './logik.js';
 import * as stor from './stor.js';
 import { dataContoh } from './contoh.js';
+import { jana, sediakan, bacaCorak, corakBlok } from './jana.js';
 
 const $ = pemilih => document.querySelector(pemilih);
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -9,11 +10,12 @@ const hariIni = () => L.keTarikh(new Date());
 const permulaan = stor.muat();
 let k = permulaan.k;
 let sebelum = null; // JSON keadaan sebelum perubahan terakhir, untuk "Buat asal"
-const TAB = ['kelas', 'guru', 'ganti', 'data', 'tetapan'];
+const TAB = ['kelas', 'guru', 'jana', 'ganti', 'data', 'tetapan'];
 const ui = {
   tab: TAB.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'kelas',
-  kelas: null, guru: null, tarikh: hariIni(), data: 'guru', pilihWaktu: null,
+  kelas: null, guru: null, tarikh: hariIni(), data: 'guru', pilihWaktu: null, sekat: '', laporan: null,
 };
+let kerja = null; // {batal} semasa jadual sedang dijana
 let petak = null; // {hari, waktu, id, serentak} bagi dialog petak
 
 // ---------- Perubahan keadaan ----------
@@ -139,7 +141,7 @@ function paparMula() {
     <ol>
       <li>Semak hari dan masa persekolahan di <b>Tetapan</b>.</li>
       <li>Masukkan nama guru dan kelas di <b>Data sekolah</b>. Senarai boleh ditampal terus.</li>
-      <li>Klik petak di <b>Jadual kelas</b> untuk mengisi subjek. Jadual guru terbina sendiri.</li>
+      <li>Tetapkan subjek dan blok masa di <b>Jana jadual</b> untuk menyusun secara automatik, atau klik petak di <b>Jadual kelas</b> untuk mengisi sendiri.</li>
     </ol>
     <div class="butang">
       <button class="btn utama" data-aksi="pergi" data-tab="data">Masukkan guru dan kelas</button>
@@ -171,6 +173,64 @@ const PAPAR = {
       <div><h1>${esc(L.namaGuru(k, ui.guru))}</h1><p class="pudar">${L.bebanGuru(k, ui.guru)} waktu mengajar seminggu. Jadual ini diambil daripada jadual kelas.</p></div>
       <div class="tatal">${gridGuru(ui.guru)}</div>
       ${slot.length ? `<section class="panel"><h2>Kelas yang diajar</h2><table class="senarai"><thead><tr><th>Subjek</th><th>Kelas</th><th class="angka">Waktu seminggu</th></tr></thead><tbody>${rumusan(slot, 'kelas', c => L.namaKelas(k, c))}</tbody></table></section>` : '<p class="nota">Guru ini belum ada dalam mana-mana jadual kelas.</p>'}`;
+  },
+
+  jana() {
+    if (!k.guru.length || !k.kelas.length) return paparMula();
+    const senarai = k.agihan.filter(a => a.kelas === ui.kelas);
+    const n = a => a.corak.reduce((t, x) => t + x, 0);
+    const jumlah = senarai.reduce((t, a) => t + n(a), 0);
+    const { masalah } = sediakan(k);
+    const kosong = k.kelas.filter(c => c.id !== ui.kelas && !k.agihan.some(a => a.kelas === c.id)).length;
+    const guru = ikutNama(k.guru);
+    const pilihGuru = (id, medan, dipilih, label) => `<select id="${medan}-${esc(id)}" data-ubah="agihan" data-id="${esc(id)}" data-medan="${medan}" aria-label="${esc(label)}"><option value="">Tiada guru</option>${pilihan(guru, dipilih)}</select>`;
+    const baris = senarai.map(a => {
+      const nama = namaSubjek(a.subjek);
+      return `<tr><td><span class="titik" style="--w:${esc(k.subjek.find(s => s.id === a.subjek)?.warna)}"></span>${esc(nama)}</td>
+        <td>${pilihGuru(a.id, 'guru', a.guru, 'Guru ' + nama)}</td>
+        <td><input id="corak-${esc(a.id)}" value="${a.corak.join('+')}" data-ubah="agihan" data-id="${esc(a.id)}" data-medan="corak" aria-label="Blok masa ${esc(nama)}" style="min-width:130px"></td>
+        <td class="angka">${n(a)}</td>
+        <td><div class="serentak"><select id="serentak-${esc(a.id)}" data-ubah="agihan" data-id="${esc(a.id)}" data-medan="serentak" aria-label="Subjek serentak dengan ${esc(nama)}"><option value="">Tiada</option>${pilihan(k.subjek.filter(s => s.id !== a.subjek), a.serentak?.subjek)}</select>
+          ${a.serentak ? pilihGuru(a.id, 'guru2', a.serentak.guru, 'Guru serentak dengan ' + nama) : ''}</div></td>
+        <td class="angka"><button class="pautan bahaya" data-aksi="buang-agihan" data-id="${esc(a.id)}" aria-label="Buang ${esc(nama)}">Buang</button></td></tr>`;
+    }).join('');
+    const l = ui.laporan;
+    const senaraiTeks = x => `<ul>${x.slice(0, 12).map(y => `<li>${esc(y)}</li>`).join('')}${x.length > 12 ? `<li>dan ${x.length - 12} lagi</li>` : ''}</ul>`;
+    const laporan = !l ? '' : l.gagal.length
+      ? `<div class="nota merah"><p><b>${l.gagal.length} blok belum dapat disusun.</b> Kurangkan sekatan, kecilkan blok atau tukar guru, kemudian jana semula.</p>${senaraiTeks(l.gagal)}</div>`
+      : `<div class="nota baik"><p><b>Siap. Semua ${l.jumlah} waktu disusun tanpa guru bertindih.</b>${l.ulang ? ` ${l.ulang} kali subjek terpaksa diulang pada hari yang sama.` : ''}</p>
+          <div class="butang"><button class="btn" data-aksi="pergi" data-tab="kelas">Lihat jadual kelas</button><button class="btn" data-aksi="pergi" data-tab="guru">Lihat jadual guru</button></div></div>`;
+
+    const [jenis, ...sisa] = ui.sekat.split(':');
+    const sasaran = k[jenis]?.find(x => x.id === sisa.join(':'));
+    const grup = (j, label) => `<optgroup label="${label}">${ikutNama(k[j]).map(x => `<option value="${j}:${esc(x.id)}" ${x === sasaran ? 'selected' : ''}>${esc(x.nama)}${x.sekat?.length ? ` (${x.sekat.length} waktu disekat)` : ''}</option>`).join('')}</optgroup>`;
+    const gridSekat = !sasaran ? '' : `<div class="sekat">${L.hariAktif(k).map(h => `<div class="cip" role="group" aria-label="${L.HARI[h]}"><span>${L.HARI[h]}</span>${Array.from({ length: k.hari[h].bil }, (_, i) => {
+      const s = `${h}-${i + 1}`;
+      return `<button id="sk-${s}" data-aksi="sekat" data-s="${s}" aria-pressed="${!!sasaran.sekat?.includes(s)}" title="${L.julatWaktu(k, h, i + 1)}">${i + 1}</button>`;
+    }).join('')}</div>`).join('')}</div>`;
+
+    return `<div><h1>Jana jadual</h1><p class="pudar">Tetapkan subjek, guru dan blok masa bagi setiap kelas. Aplikasi menyusun semuanya tanpa guru bertindih.</p></div>
+      <section class="panel"><h2>Jana</h2>
+        ${masalah.length ? `<div class="nota"><p><b>Perlu dibetulkan supaya jadual boleh lengkap:</b></p>${senaraiTeks(masalah)}</div>` : ''}
+        <label class="tanda"><input type="checkbox" id="semua">Susun semula semuanya, termasuk pengajaran yang diisi sendiri</label>
+        <p class="pudar kecil">Jika tidak ditanda, pengajaran yang anda isi atau ubah sendiri di Jadual kelas kekal di tempatnya.</p>
+        <div class="butang"><button class="btn utama" data-aksi="jana" ${k.agihan.length ? '' : 'disabled'}>Jana jadual semua kelas</button></div>
+        ${laporan}</section>
+      <section class="panel"><div class="bar">${pemilih('kelas', 'Kelas')}<span class="jarak"></span>
+          ${senarai.length && kosong ? `<button class="btn" data-aksi="salin-agihan">Salin subjek ke ${kosong} kelas yang masih kosong</button>` : ''}</div>
+        <h2>Subjek dan blok masa ${esc(L.namaKelas(k, ui.kelas))}: ${jumlah} waktu seminggu</h2>
+        ${senarai.length ? `<div style="overflow-x:auto"><table class="senarai agihan"><thead><tr><th>Subjek</th><th>Guru</th><th>Blok masa</th><th class="angka">Waktu</th><th>Serentak dengan</th><th></th></tr></thead><tbody>${baris}</tbody></table></div>
+          <p class="pudar kecil">2+2+1 bermaksud dua blok 2 waktu dan satu waktu tunggal. Blok tidak akan merentas waktu rehat.</p>` : ''}
+        <form data-hantar="agihan" class="bar">
+          <label class="medan">Subjek<select name="subjek" id="ag-subjek" required><option value="">Pilih subjek</option>${pilihan(k.subjek)}</select></label>
+          <label class="medan">Guru<select name="guru" id="ag-guru"><option value="">Tiada guru</option>${pilihan(guru)}</select></label>
+          <label class="medan">Waktu seminggu<input type="number" name="jumlah" id="ag-jumlah" min="1" max="20" value="4" required style="width:110px"></label>
+          <label class="medan">Saiz blok<select name="saiz" id="ag-saiz"><option value="1">Tunggal</option><option value="2" selected>Blok 2 waktu</option><option value="3">Blok 3 waktu</option><option value="4">Blok 4 waktu</option></select></label>
+          <button class="btn utama">Tambah subjek</button></form></section>
+      <section class="panel"><h2>Waktu yang disekat</h2>
+        <p class="pudar">Pilih guru atau kelas, kemudian klik waktu yang tidak boleh diisi. Contohnya guru bermesyuarat, atau kelas tahap 1 yang pulang awal.</p>
+        <label class="medan" style="max-width:360px">Guru atau kelas<select id="sekat" data-ubah="sekat"><option value="">Pilih</option>${grup('guru', 'Guru')}${grup('kelas', 'Kelas')}</select></label>
+        ${gridSekat}</section>`;
   },
 
   ganti() {
@@ -336,7 +396,8 @@ function lukisPetak() {
   const s = slot.find(x => x.id === id);
   const guru = ikutNama(k.guru).map(g => {
     const t = L.pertembunganGuru(k, { guru: g.id, hari, waktu }, id)[0];
-    return `<option value="${esc(g.id)}" ${g.id === s?.guru ? 'selected' : ''}>${esc(g.nama)}${t ? ` (mengajar ${esc(L.namaKelas(k, t.kelas))})` : ''}</option>`;
+    const disekat = !t && g.sekat?.includes(hari + '-' + waktu);
+    return `<option value="${esc(g.id)}" ${g.id === s?.guru ? 'selected' : ''}>${esc(g.nama)}${t ? ` (mengajar ${esc(L.namaKelas(k, t.kelas))})` : disekat ? ' (waktu disekat)' : ''}</option>`;
   }).join('');
   const baki = k.hari[hari].bil - waktu + 1;
   $('#dialog').innerHTML = `<form data-hantar="petak">
@@ -365,7 +426,8 @@ const adaData = () => k.guru.length || k.kelas.length || k.slot.length;
 
 function gantiSemua(baharu, mesej) {
   const buat = () => {
-    ui.kelas = ui.guru = ui.pilihWaktu = null;
+    ui.kelas = ui.guru = ui.pilihWaktu = ui.laporan = null;
+    ui.sekat = '';
     simpan(() => { k = baharu; }, mesej);
   };
   if (adaData()) tanya('Gantikan data sekarang?', 'Semua guru, kelas, jadual dan rekod ganti pada peranti ini akan digantikan. Muat turun sandaran dahulu jika anda mahu menyimpannya.', 'Gantikan', buat);
@@ -400,7 +462,7 @@ function teksGanti() {
 const rekodBoleh = () => (k.ganti[ui.tarikh] ||= { tiada: [], baris: [] });
 
 const AKSI = {
-  undur() { if (sebelum) { k = JSON.parse(sebelum); sebelum = null; const ok = stor.tulis(k); lukis(); toast(ok ? 'Perubahan dibuat asal.' : 'Pelayar tidak dapat menyimpan data.'); } },
+  undur() { if (sebelum) { ui.laporan = null; k = JSON.parse(sebelum); sebelum = null; const ok = stor.tulis(k); lukis(); toast(ok ? 'Perubahan dibuat asal.' : 'Pelayar tidak dapat menyimpan data.'); } },
   pergi: d => pergi(d.tab),
   langkah(d) {
     const s = ikutNama(k[d.jenis]);
@@ -410,6 +472,54 @@ const AKSI = {
   },
   petak: d => bukaPetak(+d.hari, +d.waktu),
   tutup: () => $('#dialog').close(),
+  async jana() {
+    if (kerja) return;
+    const saya = kerja = { batal: false };
+    const semua = $('#semua').checked;
+    $('#dialog').innerHTML = `<div class="isi"><h2 id="dialog-tajuk">Sedang menyusun jadual</h2><progress id="maju" max="1" value="0"></progress>
+      <p class="pudar" id="maju-teks">Bermula</p><div class="butang"><button class="btn" data-aksi="tutup">Batal</button></div></div>`;
+    $('#dialog').showModal();
+    try {
+      const r = await jana(k, {
+        semua,
+        batal: () => saya.batal,
+        kemajuan(siap, jumlah) {
+          if (saya.batal) return;
+          $('#maju').max = jumlah;
+          $('#maju').value = siap;
+          $('#maju-teks').textContent = siap === jumlah ? 'Semua waktu sudah disusun. Mengemas subjek yang berulang.' : `${siap} daripada ${jumlah} waktu disusun`;
+        },
+      });
+      if (saya.batal) { toast('Penjanaan dibatalkan. Jadual asal kekal.'); return; }
+      ui.laporan = {
+        jumlah: r.jumlah, ulang: r.ulang,
+        gagal: r.gagal.map(g => `${L.namaKelas(k, g.kelas)}: ${namaSubjek(g.subjek)}, blok ${g.n} waktu${g.guru ? ' (' + L.namaGuru(k, g.guru) + ')' : ''}`),
+      };
+      simpan(() => { k.slot = r.slot; }, 'Jadual dijana.');
+    } finally {
+      kerja = null;
+      if (!saya.batal) $('#dialog').close();
+      if (ui.tab === 'jana') lukis();
+    }
+  },
+  'buang-agihan'(d) { ui.laporan = null; simpan(() => { k.agihan = k.agihan.filter(a => a.id !== d.id); }, 'Subjek dibuang daripada agihan kelas ini.'); },
+  'salin-agihan'() {
+    const asal = k.agihan.filter(a => a.kelas === ui.kelas);
+    const ke = k.kelas.filter(c => !k.agihan.some(a => a.kelas === c.id));
+    simpan(() => ke.forEach(c => asal.forEach(a => k.agihan.push({
+      ...a, id: L.idBaru(), kelas: c.id, guru: null, corak: [...a.corak], serentak: a.serentak && { subjek: a.serentak.subjek, guru: null },
+    }))), `Subjek dan blok disalin ke ${ke.length} kelas. Pilih guru bagi setiap kelas.`);
+  },
+  sekat(d) {
+    const [jenis, ...sisa] = ui.sekat.split(':');
+    ui.laporan = null;
+    simpan(() => {
+      const x = k[jenis].find(y => y.id === sisa.join(':'));
+      const set = new Set(x.sekat);
+      if (!set.delete(d.s)) set.add(d.s);
+      x.sekat = [...set];
+    });
+  },
   'pilih-slot'(d) { petak.id = d.id; petak.serentak = false; lukisPetak(); },
   serentak() { petak.id = null; petak.serentak = true; lukisPetak(); $('#petak-subjek').focus(); },
   'buang-slot'() {
@@ -455,8 +565,18 @@ const AKSI = {
     const j = ui.data;
     const x = k[j].find(y => y.id === d.id);
     const terlibat = k.slot.filter(s => s[j] === x.id).length;
+    ui.laporan = null;
     simpan(() => {
       k[j] = k[j].filter(y => y !== x);
+      if (j === 'guru') {
+        for (const a of k.agihan) {
+          if (a.guru === x.id) a.guru = null;
+          if (a.serentak?.guru === x.id) a.serentak.guru = null;
+        }
+      } else {
+        k.agihan = k.agihan.filter(a => a[j] !== x.id);
+        if (j === 'subjek') k.agihan.forEach(a => { if (a.serentak?.subjek === x.id) a.serentak = null; });
+      }
       if (j === 'guru') {
         // Pengajaran kekal tanpa guru supaya guru baharu boleh dipilih.
         k.slot.forEach(s => { if (s.guru === x.id) s.guru = null; });
@@ -480,6 +600,26 @@ const AKSI = {
 
 const UBAH = {
   pilih(e) { ui[e.dataset.jenis] = e.value; lukis(); },
+  sekat(e) { ui.sekat = e.value; lukis(); },
+  agihan(e) {
+    const a = k.agihan.find(x => x.id === e.dataset.id);
+    const m = e.dataset.medan;
+    const corak = m === 'corak' ? bacaCorak(e.value) : null;
+    if (m === 'corak' && !corak) { e.value = a.corak.join('+'); toast('Tulis blok seperti 2+2+1. Setiap blok 1 hingga 6 waktu.'); return; }
+    const guru = e.value || null;
+    if (guru && (m === 'guru' && a.serentak?.guru === guru || m === 'guru2' && a.guru === guru)) {
+      e.value = (m === 'guru' ? a.guru : a.serentak.guru) || '';
+      toast('Guru yang sama tidak boleh mengajar dua subjek serentak.');
+      return;
+    }
+    ui.laporan = null;
+    simpan(() => {
+      if (corak) a.corak = corak;
+      else if (m === 'guru') a.guru = guru;
+      else if (m === 'guru2') a.serentak.guru = guru;
+      else a.serentak = e.value ? { subjek: e.value, guru: null } : null;
+    });
+  },
   tarikh(e) { if (e.value) { ui.tarikh = e.value; ui.pilihWaktu = null; lukis(); } },
   ganti(e) { simpan(() => { rekodBoleh().baris[+e.dataset.i].ganti = e.value || null; }); },
   sekolah(e) { simpan(() => { k.sekolah = e.value.trim(); }, '', { lukisSemula: false }); },
@@ -531,6 +671,16 @@ const HANTAR = {
       : `<div class="nota merah"><p>${hasil.tembung.map(t => `${esc(L.namaGuru(k, t.guru))} sudah mengajar ${esc(L.namaKelas(k, t.kelas))} pada waktu ${t.waktu}.`).join('<br>')}</p>
         <label class="tanda"><input type="checkbox" name="gabungan">Ini kelas gabungan, simpan juga</label></div>`;
   },
+  agihan(f) {
+    const subjek = f.get('subjek');
+    const guru = f.get('guru') || null;
+    if (k.agihan.some(a => a.kelas === ui.kelas && a.subjek === subjek && a.guru === guru)) { toast('Subjek dan guru ini sudah ada. Ubah blok masanya dalam senarai.'); return; }
+    ui.laporan = null;
+    simpan(() => k.agihan.push({
+      id: L.idBaru(), kelas: ui.kelas, subjek, guru, bilik: '', corak: corakBlok(+f.get('jumlah'), +f.get('saiz')), serentak: null,
+    }));
+    $('#ag-subjek').focus();
+  },
   tiada(f) {
     const guru = f.get('guru');
     if (guru) simpan(() => rekodBoleh().tiada.push({ guru, sebab: f.get('sebab').trim(), waktu: null }));
@@ -547,6 +697,7 @@ const HANTAR = {
     if (!nama.length) { toast('Semua nama itu sudah ada dalam senarai.'); return; }
     simpan(() => nama.forEach(n => {
       const x = { id: L.idBaru(), nama: n };
+      if (j !== 'subjek') x.sekat = [];
       if (j === 'guru') Object.assign(x, { kod: L.kodGuru(n, k.guru.map(g => g.kod)).slice(0, 24), kecuali: false });
       if (j === 'subjek') Object.assign(x, { kod: (n.includes(' ') ? n.split(/\s+/).map(y => y[0]).join('') : n.slice(0, 3)).toUpperCase().slice(0, 12), warna: '#475569' });
       k[j].push(x);
@@ -567,7 +718,11 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   HANTAR[jenis](new FormData(e.target));
 });
-$('#dialog').addEventListener('close', () => { if (petak) document.getElementById(`p-${petak.hari}-${petak.waktu}`)?.focus(); petak = null; });
+$('#dialog').addEventListener('close', () => {
+  if (kerja) kerja.batal = true;
+  if (petak) document.getElementById(`p-${petak.hari}-${petak.waktu}`)?.focus();
+  petak = null;
+});
 $('#fail').addEventListener('change', async e => {
   const fail = e.target.files[0];
   e.target.value = '';
