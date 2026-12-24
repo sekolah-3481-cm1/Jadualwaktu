@@ -1,18 +1,15 @@
 {
-  "name": "VisiJadual Pro",
-  "short_name": "VisiJadual",
-  "description": "Sistem Agihan Waktu, Susun Jadual & Guru Ganti (VisiRelief).",
+  "name": "Loceng: jadual waktu sekolah",
+  "short_name": "Loceng",
+  "lang": "ms",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "any",
-  "background_color": "#F8FAFC",
-  "theme_color": "#3730A3",
-  "lang": "ms",
+  "background_color": "#eef2ef",
+  "theme_color": "#1d4538",
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "ikon/ikon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "ikon/ikon-512.png", "sizes": "512x512", "type": "image/png" }
   ]
 }

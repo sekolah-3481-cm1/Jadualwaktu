@@ -1,4 +1,2 @@
-.claude/
-*.zip
-apps-script-lama/
-src/
+# Sandaran mengandungi nama guru sebenar
+loceng-*.json
