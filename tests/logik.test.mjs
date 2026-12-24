@@ -1,4 +1,4 @@
-// Jalankan dari folder app: node --test tests/logik.test.mjs
+// Jalankan: node --test tests/logik.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../js/logik.js';
